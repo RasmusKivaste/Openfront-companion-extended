@@ -25,9 +25,9 @@
   }
   
   .ofc-panel,
+  .ofc-popout,
   .ofc-compact-bar,
-  .ofc-launcher,
-  .ofc-toasts {
+  .ofc-launcher {
     pointer-events: auto;
   }
   
@@ -59,7 +59,8 @@
   }
   .ofc-dot.live { background: var(--ofc-green); }
   
-  .ofc-panel {
+  .ofc-panel,
+  .ofc-popout {
     position: fixed;
     display: flex;
     flex-direction: column;
@@ -68,9 +69,17 @@
     border-radius: var(--ofc-radius);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     overflow: hidden;
+    will-change: transform;
+  }
+  
+  .ofc-panel {
     min-width: 520px;
     min-height: 320px;
-    will-change: transform;
+  }
+  
+  .ofc-popout {
+    min-width: 340px;
+    min-height: 220px;
   }
   
   .ofc-header {
@@ -104,24 +113,60 @@
   
   .ofc-tabs {
     display: flex;
+    align-items: center;
     gap: 2px;
     padding: 6px 10px 0;
     border-bottom: 1px solid var(--ofc-border);
+    overflow-x: auto;
+  }
+  
+  .ofc-tab-wrap {
+    display: inline-flex;
+    align-items: center;
+    border-bottom: 2px solid transparent;
+  }
+  .ofc-tab-wrap.active {
+    border-bottom-color: var(--ofc-accent);
   }
   
   .ofc-tab {
     background: transparent;
     border: none;
-    border-bottom: 2px solid transparent;
     color: var(--ofc-muted);
-    padding: 6px 10px;
+    padding: 6px 8px;
     cursor: pointer;
     font-size: 11px;
     font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
-  .ofc-tab.active {
+  .ofc-tab-wrap.active .ofc-tab {
     color: var(--ofc-text);
-    border-bottom-color: var(--ofc-accent);
+  }
+  
+  .ofc-pop-btn {
+    background: transparent;
+    border: none;
+    color: var(--ofc-muted);
+    cursor: pointer;
+    font-size: 10px;
+    padding: 4px 5px 4px 0;
+    opacity: 0.65;
+  }
+  .ofc-pop-btn:hover {
+    color: var(--ofc-accent);
+    opacity: 1;
+  }
+  
+  .ofc-alert-count {
+    background: var(--ofc-red);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    line-height: 1.2;
   }
   
   .ofc-body {
@@ -204,26 +249,18 @@
     border-bottom: 2px solid var(--ofc-muted);
   }
   
-  .ofc-toasts {
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 280px;
-  }
-  
-  .ofc-toast {
-    background: var(--ofc-bg);
+  .ofc-alert-row {
+    background: var(--ofc-surface);
     border: 1px solid var(--ofc-border);
     border-left: 3px solid var(--ofc-accent);
     border-radius: 6px;
     padding: 8px 10px;
+    margin-bottom: 6px;
     font-size: 11px;
   }
-  .ofc-toast.critical { border-left-color: var(--ofc-red); }
-  .ofc-toast.warning { border-left-color: var(--ofc-amber); }
+  .ofc-alert-row.critical { border-left-color: var(--ofc-red); }
+  .ofc-alert-row.warning { border-left-color: var(--ofc-amber); }
+  .ofc-alert-row.positive { border-left-color: var(--ofc-green); }
   
   .ofc-empty-chart {
     display: flex;

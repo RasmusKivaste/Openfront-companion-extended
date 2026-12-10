@@ -1,7 +1,7 @@
 (() => {
     // Runs in MAIN world at document_start.
-    // Strictly read-only: reads decoded GameView state, normalizes all values to plain primitives
-    // (preventing DataCloneError), and keeps the loop alive with try/catch/finally.
+    // Strictly read-only: reads decoded GameView state and resolves target tile ownership
+    // so naval alerts only trigger for boats heading to the player's own land.
     const CHANNEL = "OFC_TELEMETRY_V1";
   
     let cachedGameView = null;
@@ -67,7 +67,6 @@
       return [];
     }
   
-    // Safely reads a property OR invokes a zero-arg method. NEVER returns a function.
     function readProp(obj, keys, ...args) {
       if (!obj || typeof obj !== "object") return undefined;
       for (let i = 0; i < keys.length; i++) {
@@ -216,8 +215,21 @@
       return { x, y };
     }
   
+    function readTileOwnerId(gv, tileRef) {
+      if (tileRef === null || tileRef === undefined) return null;
+      try {
+        const ownerObj = readProp(gv, ["owner"], tileRef);
+        if (ownerObj && typeof ownerObj === "object") {
+          const oid = toStr(readProp(ownerObj, ["id", "smallID"]));
+          if (oid) return oid;
+        }
+      } catch {
+        // Ignore if owner() isn't callable on this ref
+      }
+      return null;
+    }
+  
     function sampleGameView() {
-      // Re-read the live property on the host element so new matches swap cleanly
       if (cachedHostEl && cachedHostPath) {
         if (!cachedHostEl.isConnected) {
           cachedGameView = null;
@@ -255,7 +267,6 @@
       const myPlayer = readProp(gv, ["myPlayer"]);
       const selfId = myPlayer ? toStr(readProp(myPlayer, ["id", "smallID", "clientID"])) : null;
   
-      // Gather players (handles Array, Map, Set, or fallback playerViews)
       let rawPlayers = toList(readProp(gv, ["players", "allPlayers", "playerViews"]));
       const players = [];
   
@@ -295,7 +306,6 @@
         });
       }
   
-      // Gather units from gv.units() or fallback to each player's .units()
       let rawUnits = toList(readProp(gv, ["units", "allUnits", "unitViews"]));
       if (rawUnits.length === 0 && rawPlayers.length > 0) {
         const seenUnitIds = new Set();
@@ -334,13 +344,17 @@
             ? toStr(readProp(ownerObj, ["id", "smallID"]))
             : toStr(readProp(u, ["ownerID", "ownerId"]));
   
-        const pos = readTileXY(gv, readProp(u, ["tile", "position"]));
-        const target = readTileXY(gv, readProp(u, ["targetTile", "target"]));
+        const posRef = readProp(u, ["tile", "position"]);
+        const targetRef = readProp(u, ["targetTile", "target"]);
+        const pos = readTileXY(gv, posRef);
+        const target = readTileXY(gv, targetRef);
+        const targetOwnerId = readTileOwnerId(gv, targetRef);
   
         units.push({
           id: toStr(readProp(u, ["id"])) || String(i),
           type: normType,
           ownerId,
+          targetOwnerId,
           isActive: true,
           x: pos.x,
           y: pos.y,
@@ -417,7 +431,6 @@
       window.Worker.prototype = NativeWorker.prototype;
     }
   
-    // Resilient loop: ALWAYS reschedules inside finally even if an unexpected frame throws
     function scheduleLoop() {
       try {
         sampleGameView();

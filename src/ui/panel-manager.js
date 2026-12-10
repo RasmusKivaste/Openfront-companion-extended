@@ -31,7 +31,7 @@
         });
       },
   
-      makeResizable(el, handle, onCommit) {
+      makeResizable(el, handle, onCommit, { minWidth = 520, minHeight = 320 } = {}) {
         let resizing = false;
         let sx = 0;
         let sy = 0;
@@ -51,8 +51,8 @@
   
         handle.addEventListener("pointermove", (e) => {
           if (!resizing) return;
-          const nw = Math.max(520, Math.min(window.innerWidth - 24, sw + (e.clientX - sx)));
-          const nh = Math.max(320, Math.min(window.innerHeight - 24, sh + (e.clientY - sy)));
+          const nw = Math.max(minWidth, Math.min(window.innerWidth - 24, sw + (e.clientX - sx)));
+          const nh = Math.max(minHeight, Math.min(window.innerHeight - 24, sh + (e.clientY - sy)));
           el.style.width = `${nw}px`;
           el.style.height = `${nh}px`;
         });

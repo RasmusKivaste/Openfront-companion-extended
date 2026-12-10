@@ -46,8 +46,11 @@
           store.cameraTransform = normalized.camera;
           store.ingestFrame(normalized);
   
+          // Evaluates personal-only alerts and updates the Alerts tab badge (no screen popups)
           const fired = alerts.evaluate(settings);
-          for (const a of fired) dashboard.pushToast(a);
+          if (fired.length > 0) {
+            dashboard.notifyNewPersonalAlerts(fired.length);
+          }
   
           if (!wasLive) {
             wasLive = true;
@@ -58,8 +61,6 @@
       }
     });
   
-    // Repaints immediately on new snapshots (every 500ms) AND keeps Match Duration ticking every 1s
-    // Skips DOM redraw while typing in search or dragging sliders so input focus is never lost
     setInterval(() => {
       const now = Date.now();
       const needsTimerTick = Boolean(store.matchStartTs) && now - lastRenderTs >= 1000;

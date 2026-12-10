@@ -6,10 +6,6 @@
         this.store = store;
       }
   
-      /**
-       * Produces structured naval intelligence for all visible ships.
-       * Distinguishes Verified Path Destinations from Kinematic Vector Projections.
-       */
       getTrackedShips(filters = OFC.DEFAULT_SETTINGS.navalFilters) {
         const results = [];
         const selfId = this.store.selfId;
@@ -29,7 +25,6 @@
           if (relation === "self" && !filters.showFriendly) continue;
           if (relation === "enemy" && !filters.showEnemy) continue;
   
-          // Compute observed velocity vector (tiles/sec)
           let vx = null;
           let vy = null;
           let speedTilesPerSec = u.speed ?? null;
@@ -44,7 +39,6 @@
             }
           }
   
-          // Destination & ETA computation
           let destX = null;
           let destY = null;
           let distanceTiles = null;
@@ -60,7 +54,6 @@
               etaSec = distanceTiles / speedTilesPerSec;
             }
           } else if (vx !== null && vy !== null && speedTilesPerSec > 0.1) {
-            // Uncertain linear projection 15 seconds forward when target tile isn't directly exposed
             destX = u.x + vx * 15;
             destY = u.y + vy * 15;
             distanceTiles = Math.hypot(destX - u.x, destY - u.y);
@@ -69,12 +62,15 @@
           }
   
           const owner = u.ownerId ? this.store.players.get(u.ownerId) : null;
+          const targetsMyLand = Boolean(selfId && u.targetOwnerId && u.targetOwnerId === selfId);
   
           results.push({
             id: u.id,
             type: u.type,
             ownerId: u.ownerId,
             ownerName: owner ? owner.name : "Unknown",
+            targetOwnerId: u.targetOwnerId ?? null,
+            targetsMyLand,
             relation,
             x: u.x,
             y: u.y,
@@ -87,11 +83,10 @@
             etaSec,
             troops: u.troops,
             predictionMode,
-            isHighThreat: relation === "enemy" && isTransport && etaSec !== null && etaSec <= 20,
+            isHighThreat: relation === "enemy" && isTransport && targetsMyLand && etaSec !== null && etaSec <= 25,
           });
         }
   
-        // Sort highest urgency first
         return results.sort((a, b) => (a.etaSec ?? 9999) - (b.etaSec ?? 9999));
       }
   

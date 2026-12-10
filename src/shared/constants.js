@@ -61,21 +61,22 @@
         showEta: true,
       },
       alerts: {
-        enemyBoatApproaching: true,
-        enemyBoatNearLanding: true,
-        opponentEconSpike: true,
-        playerEliminated: true,
-        allianceChanged: true,
-        troopGrowthShift: false,
-        boatWarningEtaSec: 15,
-        econSpikeThresholdPct: 35,
+        enemyBoatTargetingMe: true,
+        myTerritoryUnderAttack: true,
+        myTerritoryExpanded: true,
+        myMajorSpend: true,
+        myEconShift: true,
+        myTroopCapWarning: true,
+        myAllianceChanged: true,
+        boatWarningEtaSec: 20,
       },
       layout: {
         dashboard: { x: 20, y: 64, width: 760, height: 500, collapsed: false },
         compactBar: { x: 20, y: 16, width: 460, height: 42, collapsed: false },
         launcher: { x: 16, y: 16 },
       },
-      // User-overridable field mapping keys for OpenFrontIO schema verification
+      // Persisted detached windows: { [tabId]: { x, y, width, height } }
+      popouts: {},
       schemaMap: {
         tickKey: "tick",
         playersKey: "players",
