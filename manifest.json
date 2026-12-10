@@ -1,0 +1,42 @@
+{
+    "manifest_version": 3,
+    "name": "OpenFront Companion",
+    "version": "0.9.0",
+    "description": "Real-time economy, naval intelligence, player analytics, and match telemetry overlay for OpenFront.io.",
+    "permissions": ["storage"],
+    "host_permissions": ["https://openfront.io/*", "https://*.openfront.io/*"],
+    "content_scripts": [
+      {
+        "matches": ["https://openfront.io/*", "https://*.openfront.io/*"],
+        "js": ["src/bridge/page-bridge.js"],
+        "run_at": "document_start",
+        "world": "MAIN"
+      },
+      {
+        "matches": ["https://openfront.io/*", "https://*.openfront.io/*"],
+        "js": [
+          "src/shared/constants.js",
+          "src/shared/storage.js",
+          "src/bridge/schema-adapter.js",
+          "src/core/telemetry-store.js",
+          "src/core/economy-engine.js",
+          "src/core/naval-engine.js",
+          "src/core/player-engine.js",
+          "src/core/alert-engine.js",
+          "src/ui/charts.js",
+          "src/ui/map-overlay.js",
+          "src/ui/panel-manager.js",
+          "src/ui/dashboard.js",
+          "src/content/bootstrap.js"
+        ],
+        "run_at": "document_idle",
+        "world": "ISOLATED"
+      }
+    ],
+    "web_accessible_resources": [
+      {
+        "resources": ["src/ui/design-tokens.css"],
+        "matches": ["https://openfront.io/*", "https://*.openfront.io/*"]
+      }
+    ]
+  }

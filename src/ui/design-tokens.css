@@ -1,0 +1,237 @@
+:host {
+    --ofc-bg: rgba(11, 15, 23, var(--ofc-opacity, 0.92));
+    --ofc-surface: rgba(17, 24, 39, 0.9);
+    --ofc-hover: rgba(30, 41, 59, 0.72);
+    --ofc-border: rgba(148, 163, 184, 0.15);
+    --ofc-text: #e2e8f0;
+    --ofc-muted: #94a3b8;
+    --ofc-accent: #3b82f6;
+    --ofc-green: #10b981;
+    --ofc-red: #ef4444;
+    --ofc-amber: #f59e0b;
+    --ofc-purple: #a855f7;
+    --ofc-radius: 10px;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: var(--ofc-font-size, 12px);
+    color: var(--ofc-text);
+    font-variant-numeric: tabular-nums;
+  }
+  
+  .ofc-root {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483645;
+  }
+  
+  .ofc-panel,
+  .ofc-compact-bar,
+  .ofc-launcher,
+  .ofc-toasts {
+    pointer-events: auto;
+  }
+  
+  .ofc-launcher {
+    position: fixed;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    background: var(--ofc-bg);
+    border: 1px solid var(--ofc-border);
+    border-radius: 999px;
+    color: var(--ofc-text);
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    font-weight: 600;
+    font-size: 11px;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  
+  .ofc-launcher:hover {
+    border-color: var(--ofc-accent);
+  }
+  
+  .ofc-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ofc-amber);
+  }
+  .ofc-dot.live { background: var(--ofc-green); }
+  
+  .ofc-panel {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    background: var(--ofc-bg);
+    border: 1px solid var(--ofc-border);
+    border-radius: var(--ofc-radius);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    min-width: 520px;
+    min-height: 320px;
+  }
+  
+  .ofc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--ofc-border);
+    cursor: grab;
+    user-select: none;
+    background: rgba(15, 23, 42, 0.7);
+  }
+  
+  .ofc-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  
+  .ofc-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--ofc-border);
+    color: var(--ofc-muted);
+  }
+  .ofc-badge.measured { color: var(--ofc-green); border-color: rgba(16, 185, 129, 0.35); }
+  .ofc-badge.estimated { color: var(--ofc-amber); border-color: rgba(245, 158, 11, 0.35); }
+  
+  .ofc-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px 10px 0;
+    border-bottom: 1px solid var(--ofc-border);
+  }
+  
+  .ofc-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--ofc-muted);
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .ofc-tab.active {
+    color: var(--ofc-text);
+    border-bottom-color: var(--ofc-accent);
+  }
+  
+  .ofc-body {
+    flex: 1;
+    overflow: auto;
+    padding: 12px;
+  }
+  
+  .ofc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  
+  .ofc-card {
+    background: var(--ofc-surface);
+    border: 1px solid var(--ofc-border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  
+  .ofc-kpi-label { font-size: 10px; color: var(--ofc-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .ofc-kpi-val { font-size: 16px; font-weight: 600; margin-top: 3px; }
+  .ofc-pos { color: var(--ofc-green); }
+  .ofc-neg { color: var(--ofc-red); }
+  .ofc-warn { color: var(--ofc-amber); }
+  
+  .ofc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .ofc-table th, .ofc-table td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--ofc-border);
+  }
+  .ofc-table th {
+    color: var(--ofc-muted);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .ofc-table tbody tr:hover { background: var(--ofc-hover); }
+  
+  .ofc-compact-bar {
+    position: fixed;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 7px 14px;
+    background: var(--ofc-bg);
+    border: 1px solid var(--ofc-border);
+    border-radius: 8px;
+    backdrop-filter: blur(10px);
+    cursor: grab;
+    user-select: none;
+  }
+  
+  .ofc-btn {
+    background: var(--ofc-surface);
+    border: 1px solid var(--ofc-border);
+    color: var(--ofc-text);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .ofc-btn:hover { border-color: var(--ofc-accent); }
+  
+  .ofc-resize-handle {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 12px;
+    height: 12px;
+    cursor: nwse-resize;
+    opacity: 0.45;
+    border-right: 2px solid var(--ofc-muted);
+    border-bottom: 2px solid var(--ofc-muted);
+  }
+  
+  .ofc-toasts {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 280px;
+  }
+  
+  .ofc-toast {
+    background: var(--ofc-bg);
+    border: 1px solid var(--ofc-border);
+    border-left: 3px solid var(--ofc-accent);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+  .ofc-toast.critical { border-left-color: var(--ofc-red); }
+  .ofc-toast.warning { border-left-color: var(--ofc-amber); }
+  
+  .ofc-empty-chart {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ofc-muted);
+    font-size: 11px;
+    border: 1px dashed var(--ofc-border);
+    border-radius: 6px;
+  }
