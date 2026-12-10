@@ -4,146 +4,65 @@
     class SchemaAdapter {
       constructor(schemaMap) {
         this.schemaMap = schemaMap;
-        this.discoveredSchemas = new Map();
         this.bridgeStatus = {
           attached: false,
           workerCount: 0,
+          gameViewBound: false,
+          transformBound: false,
+          sourcePath: null,
           lastFrameTs: null,
+          customTags: [],
+          seenWorkerTypes: [],
           boundFields: {
             tick: false,
             players: false,
             gold: false,
             troops: false,
             units: false,
-            alliances: false,
             cameraTransform: false,
           },
         };
-      }
-  
-      recordDiscovery({ msgType, schema }) {
-        this.discoveredSchemas.set(msgType, schema);
       }
   
       updateBridgeStatus(status) {
         Object.assign(this.bridgeStatus, status);
       }
   
-      /**
-       * Normalizes an incoming worker payload ONLY where verified fields actually exist.
-       * Never invents defaults for absent fields (returns null so UI displays "—").
-       */
-      normalizeFrame(rawFrame, ts) {
-        if (!rawFrame || typeof rawFrame !== "object") return null;
+      normalizeSnapshot(snap, ts) {
+        if (!snap || typeof snap !== "object") return null;
+  
+        this.bridgeStatus.attached = true;
+        this.bridgeStatus.gameViewBound = true;
         this.bridgeStatus.lastFrameTs = ts;
+        if (snap.sourcePath) this.bridgeStatus.sourcePath = snap.sourcePath;
   
-        // Support nested update containers commonly emitted by OpenFront's WorkerClient
-        const update = rawFrame.gameUpdate || rawFrame.updates || rawFrame.data || rawFrame;
-        if (!update || typeof update !== "object") return null;
-  
-        const tick = this._extractNumber(update, [this.schemaMap.tickKey, "tick", "currentTick"]);
-        if (tick !== null) this.bridgeStatus.boundFields.tick = true;
-  
-        const rawPlayers = this._extractArray(update, [this.schemaMap.playersKey, "players", "playerUpdates"]);
-        const players = rawPlayers ? rawPlayers.map((p) => this._normalizePlayer(p)).filter(Boolean) : null;
-        if (players && players.length > 0) this.bridgeStatus.boundFields.players = true;
-  
-        const rawUnits = this._extractArray(update, [this.schemaMap.unitsKey, "units", "unitUpdates"]);
-        const units = rawUnits ? rawUnits.map((u) => this._normalizeUnit(u)).filter(Boolean) : null;
-        if (units && units.length > 0) this.bridgeStatus.boundFields.units = true;
-  
-        const rawAlliances = this._extractArray(update, [this.schemaMap.alliancesKey, "alliances"]);
-        if (rawAlliances) this.bridgeStatus.boundFields.alliances = true;
-  
-        const selfId =
-          update[this.schemaMap.selfIdKey] ??
-          rawFrame[this.schemaMap.selfIdKey] ??
-          update.clientID ??
-          null;
-  
-        if (tick === null && !players && !units && !rawAlliances) {
-          return null; // Unrelated worker control message
+        if (typeof snap.tick === "number") this.bridgeStatus.boundFields.tick = true;
+        if (Array.isArray(snap.players) && snap.players.length > 0) {
+          this.bridgeStatus.boundFields.players = true;
+          if (snap.players.some((p) => typeof p.gold === "number")) this.bridgeStatus.boundFields.gold = true;
+          if (snap.players.some((p) => typeof p.troops === "number")) this.bridgeStatus.boundFields.troops = true;
         }
+        if (Array.isArray(snap.units) && snap.units.length > 0) {
+          this.bridgeStatus.boundFields.units = true;
+        }
+        this.bridgeStatus.boundFields.cameraTransform = Boolean(snap.camera);
   
         return {
           ts,
-          tick,
-          selfId,
-          players,
-          units,
-          alliances: rawAlliances,
-          events: Array.isArray(update.events) ? update.events : null,
-          mapDims:
-            update.mapWidth && update.mapHeight
-              ? { width: update.mapWidth, height: update.mapHeight }
-              : null,
+          tick: snap.tick ?? null,
+          selfId: snap.selfId ?? null,
+          players: Array.isArray(snap.players) ? snap.players : null,
+          units: Array.isArray(snap.units) ? snap.units : null,
+          alliances: null,
+          events: null,
+          mapDims: snap.mapDims ?? null,
+          camera: snap.camera ?? null,
         };
-      }
-  
-      _normalizePlayer(p) {
-        if (!p || typeof p !== "object") return null;
-        const id = p.id ?? p.smallID ?? p.clientID ?? null;
-        if (id === null) return null;
-  
-        const gold = this._extractNumber(p, ["gold"]);
-        const troops = this._extractNumber(p, ["troops"]);
-        if (gold !== null) this.bridgeStatus.boundFields.gold = true;
-        if (troops !== null) this.bridgeStatus.boundFields.troops = true;
-  
-        return {
-          id: String(id),
-          name: typeof p.name === "string" ? p.name : typeof p.displayName === "string" ? p.displayName : `Player ${id}`,
-          team: p.team ?? null,
-          isAlive: typeof p.isAlive === "boolean" ? p.isAlive : null,
-          isBot: typeof p.isBot === "boolean" ? p.isBot : p.playerType === "BOT" ? true : null,
-          gold,
-          troops,
-          maxTroops: this._extractNumber(p, ["maxTroops", "troopCap"]),
-          tiles: this._extractNumber(p, ["tilesOwned", "numTilesOwned", "tiles"]),
-          allies: Array.isArray(p.allies) ? p.allies.map(String) : null,
-          incomingGoldBySource: p.goldSources && typeof p.goldSources === "object" ? p.goldSources : null,
-          inCombat: typeof p.isAttacking === "boolean" ? p.isAttacking : null,
-        };
-      }
-  
-      _normalizeUnit(u) {
-        if (!u || typeof u !== "object") return null;
-        const id = u.id ?? null;
-        const type = u.unitType ?? u.type ?? null;
-        if (id === null || !type) return null;
-  
-        return {
-          id: String(id),
-          type: String(type),
-          ownerId: u.ownerID !== undefined ? String(u.ownerID) : u.owner !== undefined ? String(u.owner) : null,
-          isActive: typeof u.isActive === "boolean" ? u.isActive : true,
-          x: this._extractNumber(u, ["x", "posX"]),
-          y: this._extractNumber(u, ["y", "posY"]),
-          targetX: this._extractNumber(u, ["targetX", "destX"]),
-          targetY: this._extractNumber(u, ["targetY", "destY"]),
-          troops: this._extractNumber(u, ["troops"]),
-          speed: this._extractNumber(u, ["speed"]),
-        };
-      }
-  
-      _extractNumber(obj, keys) {
-        for (const k of keys) {
-          if (k && typeof obj[k] === "number" && Number.isFinite(obj[k])) return obj[k];
-        }
-        return null;
-      }
-  
-      _extractArray(obj, keys) {
-        for (const k of keys) {
-          if (k && Array.isArray(obj[k])) return obj[k];
-        }
-        return null;
       }
   
       exportDiagnostics() {
         return {
           bridgeStatus: this.bridgeStatus,
-          discoveredSchemas: Object.fromEntries(this.discoveredSchemas),
         };
       }
     }

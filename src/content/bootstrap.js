@@ -21,13 +21,17 @@
       onSettingsChange: (next) => {
         settings = next;
         OFC.Storage.save(settings);
+        overlay.render(settings);
       },
     });
   
     await dashboard.mount();
     overlay.mount();
   
-    // Receive passive telemetry from MAIN-world page-bridge
+    let dirty = false;
+    let wasLive = false;
+  
+    // Event-driven listener: zero polling, only marks UI dirty when a real snapshot arrives
     window.addEventListener("message", (event) => {
       if (event.origin !== window.location.origin) return;
       const msg = event.data;
@@ -35,27 +39,37 @@
   
       if (msg.kind === "BRIDGE_STATUS") {
         adapter.updateBridgeStatus(msg.payload);
-      } else if (msg.kind === "SCHEMA_DISCOVERY") {
-        adapter.recordDiscovery(msg.payload);
-      } else if (msg.kind === "VIEWPORT_RECT") {
-        store.viewportRect = msg.payload;
-      } else if (msg.kind === "WORKER_FRAME") {
-        const normalized = adapter.normalizeFrame(msg.payload, msg.ts);
+        dirty = true;
+      } else if (msg.kind === "LIVE_SNAPSHOT") {
+        const normalized = adapter.normalizeSnapshot(msg.payload, msg.ts);
         if (normalized) {
+          store.cameraTransform = normalized.camera;
           store.ingestFrame(normalized);
+  
           const fired = alerts.evaluate(settings);
           for (const a of fired) dashboard.pushToast(a);
+  
+          // Flip launcher/header indicator green immediately on first live frame
+          if (!wasLive) {
+            wasLive = true;
+            dashboard.renderShell();
+          }
+          dirty = true;
         }
       }
     });
   
-    // Wall-clock throttled UI refresh (independent of simulation tick rate)
+    // Only repaint DOM when fresh telemetry actually arrived AND panel is open
     setInterval(() => {
-      dashboard.refreshData();
+      if (!dirty) return;
+      dirty = false;
+      if (settings.visible) {
+        dashboard.refreshData();
+      }
       overlay.render(settings);
-    }, 400);
+    }, 500);
   
-    // Global keyboard toggle shortcut (Alt+O by default)
+    // Global keyboard toggle shortcut (Alt+O)
     window.addEventListener("keydown", (e) => {
       if (e.altKey && e.code === "KeyO") {
         settings.visible = !settings.visible;

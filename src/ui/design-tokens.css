@@ -42,7 +42,6 @@
     border-radius: 999px;
     color: var(--ofc-text);
     cursor: pointer;
-    backdrop-filter: blur(10px);
     font-weight: 600;
     font-size: 11px;
     transition: border-color 140ms ease, background 140ms ease;
@@ -67,11 +66,11 @@
     background: var(--ofc-bg);
     border: 1px solid var(--ofc-border);
     border-radius: var(--ofc-radius);
-    backdrop-filter: blur(12px);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     overflow: hidden;
     min-width: 520px;
     min-height: 320px;
+    will-change: transform;
   }
   
   .ofc-header {
@@ -177,9 +176,9 @@
     background: var(--ofc-bg);
     border: 1px solid var(--ofc-border);
     border-radius: 8px;
-    backdrop-filter: blur(10px);
     cursor: grab;
     user-select: none;
+    will-change: transform;
   }
   
   .ofc-btn {
