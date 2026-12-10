@@ -30,8 +30,8 @@
   
     let dirty = false;
     let wasLive = false;
+    let lastRenderTs = 0;
   
-    // Event-driven listener: zero polling, only marks UI dirty when a real snapshot arrives
     window.addEventListener("message", (event) => {
       if (event.origin !== window.location.origin) return;
       const msg = event.data;
@@ -49,7 +49,6 @@
           const fired = alerts.evaluate(settings);
           for (const a of fired) dashboard.pushToast(a);
   
-          // Flip launcher/header indicator green immediately on first live frame
           if (!wasLive) {
             wasLive = true;
             dashboard.renderShell();
@@ -59,17 +58,25 @@
       }
     });
   
-    // Only repaint DOM when fresh telemetry actually arrived AND panel is open
+    // Repaints immediately on new snapshots (every 500ms) AND keeps Match Duration ticking every 1s
+    // Skips DOM redraw while typing in search or dragging sliders so input focus is never lost
     setInterval(() => {
-      if (!dirty) return;
+      const now = Date.now();
+      const needsTimerTick = Boolean(store.matchStartTs) && now - lastRenderTs >= 1000;
+      if (!dirty && !needsTimerTick) return;
+  
+      const activeTag = dashboard.shadow?.activeElement?.tagName;
+      const isEditingInput = activeTag === "INPUT" || activeTag === "SELECT";
+  
       dirty = false;
-      if (settings.visible) {
+      lastRenderTs = now;
+  
+      if (settings.visible && !isEditingInput) {
         dashboard.refreshData();
       }
       overlay.render(settings);
     }, 500);
   
-    // Global keyboard toggle shortcut (Alt+O)
     window.addEventListener("keydown", (e) => {
       if (e.altKey && e.code === "KeyO") {
         settings.visible = !settings.visible;

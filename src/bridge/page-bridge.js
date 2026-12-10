@@ -1,14 +1,35 @@
 (() => {
     // Runs in MAIN world at document_start.
-    // Strictly read-only: locates the live decoded GameView on client UI components
-    // and emits lightweight primitive snapshots without cloning Worker binary buffers.
+    // Strictly read-only: reads decoded GameView state, normalizes all values to plain primitives
+    // (preventing DataCloneError), and keeps the loop alive with try/catch/finally.
     const CHANNEL = "OFC_TELEMETRY_V1";
   
     let cachedGameView = null;
+    let cachedHostEl = null;
+    let cachedHostPath = null;
     let cachedTransform = null;
     let workerCount = 0;
     let seenWorkerTypes = new Set();
-    let lastFoundTag = null;
+    let lastError = null;
+    let postErrors = 0;
+  
+    const UNIT_TYPE_MAP = {
+      transportship: "TransportShip",
+      tradeship: "TradeShip",
+      warship: "Warship",
+      port: "Port",
+      factory: "Factory",
+      city: "City",
+      defensepost: "DefensePost",
+      samlauncher: "SAMLauncher",
+      missilesilo: "MissileSilo",
+    };
+  
+    function normalizeUnitType(raw) {
+      if (typeof raw !== "string") return "";
+      const compact = raw.toLowerCase().replace(/[\s_-]+/g, "");
+      return UNIT_TYPE_MAP[compact] || raw;
+    }
   
     function toNum(v) {
       if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -16,11 +37,52 @@
       return null;
     }
   
-    function safeCall(obj, fnName, ...args) {
-      try {
-        if (obj && typeof obj[fnName] === "function") return obj[fnName](...args);
-      } catch {
-        return undefined;
+    function toStr(v) {
+      if (v === null || v === undefined) return null;
+      if (typeof v === "string") return v;
+      if (typeof v === "number" || typeof v === "bigint") return String(v);
+      if (typeof v === "object") {
+        const inner = readProp(v, ["displayName", "name", "id"]);
+        if (typeof inner === "string" || typeof inner === "number") return String(inner);
+      }
+      return null;
+    }
+  
+    function toBool(v) {
+      return typeof v === "boolean" ? v : null;
+    }
+  
+    function toList(v) {
+      if (!v) return [];
+      if (Array.isArray(v)) return v;
+      if (v instanceof Map) return Array.from(v.values());
+      if (v instanceof Set) return Array.from(v);
+      if (typeof v[Symbol.iterator] === "function" && typeof v !== "string") {
+        try {
+          return Array.from(v);
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    }
+  
+    // Safely reads a property OR invokes a zero-arg method. NEVER returns a function.
+    function readProp(obj, keys, ...args) {
+      if (!obj || typeof obj !== "object") return undefined;
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        try {
+          const val = obj[k];
+          if (typeof val === "function") {
+            const res = val.apply(obj, args);
+            if (res !== undefined && res !== null) return res;
+          } else if (val !== undefined && val !== null) {
+            return val;
+          }
+        } catch {
+          // Try next candidate key
+        }
       }
       return undefined;
     }
@@ -28,8 +90,9 @@
     function post(kind, payload) {
       try {
         window.postMessage({ channel: CHANNEL, kind, payload, ts: Date.now() }, window.location.origin);
-      } catch {
-        // Ignore transient frame errors
+      } catch (err) {
+        postErrors += 1;
+        lastError = `postMessage(${kind}): ${err?.message || String(err)}`;
       }
     }
   
@@ -48,15 +111,24 @@
       if (!obj || typeof obj !== "object") return false;
       return (
         typeof obj.worldToScreenCoordinates === "function" ||
-        typeof obj.screenToWorldCoordinates === "function" ||
-        (typeof obj.scale === "number" && typeof obj.offsetX === "number")
+        typeof obj.screenToWorldCoordinates === "function"
       );
     }
   
+    function resolvePath(root, pathParts) {
+      let cur = root;
+      for (let i = 0; i < pathParts.length; i++) {
+        if (!cur || typeof cur !== "object") return null;
+        cur = cur[pathParts[i]];
+      }
+      return cur;
+    }
+  
     function scanForClientObjects() {
-      // Only inspect custom elements (tag contains "-"), typically 10-35 nodes total (<0.5ms)
       const nodes = document.querySelectorAll("*");
       let foundGame = null;
+      let foundEl = null;
+      let foundPath = null;
       let foundTransform = null;
       const customTags = [];
   
@@ -65,29 +137,50 @@
         if (!el.tagName || !el.tagName.includes("-")) continue;
         if (el.id === "ofc-companion-host") continue;
   
-        customTags.push(el.tagName.toLowerCase());
+        const tag = el.tagName.toLowerCase();
+        customTags.push(tag);
         const keys = Object.keys(el);
+  
         for (let k = 0; k < keys.length; k++) {
-          const val = el[keys[k]];
+          const key = keys[k];
+          let val;
+          try {
+            val = el[key];
+          } catch {
+            continue;
+          }
           if (!val || typeof val !== "object") continue;
   
           if (!foundGame && isGameViewLike(val)) {
             foundGame = val;
-            lastFoundTag = `${el.tagName.toLowerCase()}.${keys[k]}`;
+            foundEl = el;
+            foundPath = [key];
           }
           if (!foundTransform && isTransformLike(val)) {
             foundTransform = val;
           }
   
-          // Check one level deeper (e.g. el.gameRenderer.transformHandler or el.client.game)
           if (!foundGame || !foundTransform) {
-            const subKeys = Object.keys(val);
-            for (let s = 0; s < subKeys.length && s < 25; s++) {
-              const sub = val[subKeys[s]];
+            let subKeys;
+            try {
+              subKeys = Object.keys(val);
+            } catch {
+              continue;
+            }
+            for (let s = 0; s < subKeys.length && s < 30; s++) {
+              const subKey = subKeys[s];
+              let sub;
+              try {
+                sub = val[subKey];
+              } catch {
+                continue;
+              }
               if (!sub || typeof sub !== "object") continue;
+  
               if (!foundGame && isGameViewLike(sub)) {
                 foundGame = sub;
-                lastFoundTag = `${el.tagName.toLowerCase()}.${keys[k]}.${subKeys[s]}`;
+                foundEl = el;
+                foundPath = [key, subKey];
               }
               if (!foundTransform && isTransformLike(sub)) {
                 foundTransform = sub;
@@ -99,29 +192,45 @@
       }
   
       cachedGameView = foundGame;
-      cachedTransform = foundTransform;
+      cachedHostEl = foundEl;
+      cachedHostPath = foundPath;
+      if (foundTransform) cachedTransform = foundTransform;
   
-      return { foundGame: Boolean(foundGame), foundTransform: Boolean(foundTransform), customTags: customTags.slice(0, 30) };
+      return {
+        foundGame: Boolean(foundGame),
+        foundTransform: Boolean(cachedTransform),
+        sourcePath: foundEl && foundPath ? `${foundEl.tagName.toLowerCase()}.${foundPath.join(".")}` : null,
+        customTags: customTags.slice(0, 30),
+      };
     }
   
     function readTileXY(gv, tileRef) {
       if (tileRef === null || tileRef === undefined) return { x: null, y: null };
-      if (typeof tileRef === "object" && typeof tileRef.x === "number" && typeof tileRef.y === "number") {
-        return { x: tileRef.x, y: tileRef.y };
+      if (typeof tileRef === "object") {
+        const ox = toNum(readProp(tileRef, ["x"]));
+        const oy = toNum(readProp(tileRef, ["y"]));
+        if (ox !== null && oy !== null) return { x: ox, y: oy };
       }
-      const x = toNum(safeCall(gv, "x", tileRef));
-      const y = toNum(safeCall(gv, "y", tileRef));
+      const x = toNum(readProp(gv, ["x"], tileRef));
+      const y = toNum(readProp(gv, ["y"], tileRef));
       return { x, y };
     }
   
     function sampleGameView() {
-      // Re-validate cached GameView (handles match end / lobby return)
-      if (cachedGameView) {
-        const tickCheck = toNum(safeCall(cachedGameView, "ticks"));
-        const playersCheck = safeCall(cachedGameView, "players");
-        if (tickCheck === null && !Array.isArray(playersCheck)) {
+      // Re-read the live property on the host element so new matches swap cleanly
+      if (cachedHostEl && cachedHostPath) {
+        if (!cachedHostEl.isConnected) {
           cachedGameView = null;
+          cachedHostEl = null;
+          cachedHostPath = null;
           cachedTransform = null;
+        } else {
+          const latest = resolvePath(cachedHostEl, cachedHostPath);
+          if (isGameViewLike(latest)) {
+            cachedGameView = latest;
+          } else {
+            cachedGameView = null;
+          }
         }
       }
   
@@ -132,94 +241,119 @@
           workerCount,
           gameViewBound: scan.foundGame,
           transformBound: scan.foundTransform,
-          sourcePath: lastFoundTag,
+          sourcePath: scan.sourcePath,
           customTags: scan.customTags,
           seenWorkerTypes: Array.from(seenWorkerTypes),
+          lastError,
+          postErrors,
         });
         if (!cachedGameView) return;
       }
   
       const gv = cachedGameView;
-      const tick = toNum(safeCall(gv, "ticks"));
-      const myPlayer = safeCall(gv, "myPlayer");
-      const selfId = myPlayer
-        ? String(safeCall(myPlayer, "id") ?? safeCall(myPlayer, "smallID") ?? myPlayer.id ?? "")
-        : null;
+      const tick = toNum(readProp(gv, ["ticks", "tick"]));
+      const myPlayer = readProp(gv, ["myPlayer"]);
+      const selfId = myPlayer ? toStr(readProp(myPlayer, ["id", "smallID", "clientID"])) : null;
   
-      const rawPlayers = safeCall(gv, "players") || [];
+      // Gather players (handles Array, Map, Set, or fallback playerViews)
+      let rawPlayers = toList(readProp(gv, ["players", "allPlayers", "playerViews"]));
       const players = [];
+  
       for (let i = 0; i < rawPlayers.length; i++) {
         const p = rawPlayers[i];
-        if (!p) continue;
-        const id = safeCall(p, "id") ?? safeCall(p, "smallID") ?? p.id;
-        if (id === undefined || id === null) continue;
+        if (!p || typeof p !== "object") continue;
   
-        const alliesRaw = safeCall(p, "allies");
-        const allies = Array.isArray(alliesRaw)
-          ? alliesRaw.map((a) => String(safeCall(a, "id") ?? a?.id ?? a))
-          : null;
+        const id = toStr(readProp(p, ["id", "smallID", "clientID"]));
+        if (!id) continue;
+  
+        const alliesRaw = toList(readProp(p, ["allies"]));
+        const allies = alliesRaw.length
+          ? alliesRaw.map((a) => toStr(typeof a === "object" ? readProp(a, ["id", "smallID"]) : a)).filter(Boolean)
+          : [];
+  
+        const pType = toStr(readProp(p, ["type", "playerType"]));
+        const isBotVal =
+          pType === "BOT" ||
+          pType === "FAKEHUMAN" ||
+          readProp(p, ["isBot"]) === true ||
+          readProp(p, ["isPlayer"]) === false;
+  
+        const attacksRaw = toList(readProp(p, ["outgoingAttacks"]));
   
         players.push({
-          id: String(id),
-          name: String(safeCall(p, "displayName") ?? safeCall(p, "name") ?? p.name ?? `Player ${id}`),
-          team: safeCall(p, "team") ?? p.team ?? null,
-          isAlive: typeof safeCall(p, "isAlive") === "boolean" ? safeCall(p, "isAlive") : null,
-          isBot:
-            safeCall(p, "type") === "BOT" ||
-            safeCall(p, "isBot") === true ||
-            p.playerType === "BOT"
-              ? true
-              : false,
-          gold: toNum(safeCall(p, "gold") ?? p.gold),
-          troops: toNum(safeCall(p, "troops") ?? p.troops),
-          maxTroops: toNum(safeCall(p, "maxTroops") ?? safeCall(gv, "maxTroops", p)),
-          tiles: toNum(safeCall(p, "numTilesOwned") ?? safeCall(p, "tilesOwned") ?? p.numTilesOwned),
+          id,
+          name: toStr(readProp(p, ["displayName", "name"])) || `Player ${id}`,
+          team: toStr(readProp(p, ["team"])),
+          isAlive: toBool(readProp(p, ["isAlive"])),
+          isBot: Boolean(isBotVal),
+          gold: toNum(readProp(p, ["gold"])),
+          troops: toNum(readProp(p, ["troops"])),
+          maxTroops: toNum(readProp(p, ["maxTroops"]) ?? readProp(gv, ["maxTroops"], p)),
+          tiles: toNum(readProp(p, ["numTilesOwned", "tilesOwned", "tiles"])),
           allies,
-          inCombat: Array.isArray(safeCall(p, "outgoingAttacks"))
-            ? safeCall(p, "outgoingAttacks").length > 0
-            : null,
+          inCombat: attacksRaw.length > 0,
         });
       }
   
-      const rawUnits = safeCall(gv, "units") || [];
+      // Gather units from gv.units() or fallback to each player's .units()
+      let rawUnits = toList(readProp(gv, ["units", "allUnits", "unitViews"]));
+      if (rawUnits.length === 0 && rawPlayers.length > 0) {
+        const seenUnitIds = new Set();
+        for (let i = 0; i < rawPlayers.length; i++) {
+          const pUnits = toList(readProp(rawPlayers[i], ["units"]));
+          for (let j = 0; j < pUnits.length; j++) {
+            const u = pUnits[j];
+            const uid = toStr(readProp(u, ["id"]));
+            if (uid && !seenUnitIds.has(uid)) {
+              seenUnitIds.add(uid);
+              rawUnits.push(u);
+            }
+          }
+        }
+      }
+  
       const units = [];
+      const seenUnitTypes = new Set();
+  
       for (let i = 0; i < rawUnits.length; i++) {
         const u = rawUnits[i];
-        if (!u) continue;
-        const isActive = typeof safeCall(u, "isActive") === "boolean" ? safeCall(u, "isActive") : true;
-        if (!isActive) continue;
+        if (!u || typeof u !== "object") continue;
   
-        const uType = String(safeCall(u, "type") ?? u.type ?? "");
-        if (!uType) continue;
+        const active = toBool(readProp(u, ["isActive"]));
+        if (active === false) continue;
   
-        const ownerObj = safeCall(u, "owner");
-        const ownerId = ownerObj
-          ? String(safeCall(ownerObj, "id") ?? safeCall(ownerObj, "smallID") ?? ownerObj.id ?? "")
-          : u.ownerID !== undefined
-            ? String(u.ownerID)
-            : null;
+        const rawType = toStr(readProp(u, ["type", "unitType"]));
+        if (!rawType) continue;
   
-        const pos = readTileXY(gv, safeCall(u, "tile"));
-        const target = readTileXY(gv, safeCall(u, "targetTile"));
+        const normType = normalizeUnitType(rawType);
+        if (seenUnitTypes.size < 15) seenUnitTypes.add(rawType);
+  
+        const ownerObj = readProp(u, ["owner"]);
+        const ownerId =
+          ownerObj && typeof ownerObj === "object"
+            ? toStr(readProp(ownerObj, ["id", "smallID"]))
+            : toStr(readProp(u, ["ownerID", "ownerId"]));
+  
+        const pos = readTileXY(gv, readProp(u, ["tile", "position"]));
+        const target = readTileXY(gv, readProp(u, ["targetTile", "target"]));
   
         units.push({
-          id: String(safeCall(u, "id") ?? u.id ?? i),
-          type: uType,
+          id: toStr(readProp(u, ["id"])) || String(i),
+          type: normType,
           ownerId,
           isActive: true,
           x: pos.x,
           y: pos.y,
           targetX: target.x,
           targetY: target.y,
-          troops: toNum(safeCall(u, "troops") ?? u.troops),
+          troops: toNum(readProp(u, ["troops"])),
           speed: null,
         });
       }
   
-      const mapWidth = toNum(safeCall(gv, "width"));
-      const mapHeight = toNum(safeCall(gv, "height"));
+      const mapWidth = toNum(readProp(gv, ["width"]));
+      const mapHeight = toNum(readProp(gv, ["height"]));
   
-      // Extract lightweight camera transform params if available (never passes functions across postMessage)
       let camera = null;
       if (cachedTransform && typeof cachedTransform.worldToScreenCoordinates === "function") {
         try {
@@ -240,16 +374,21 @@
   
       post("LIVE_SNAPSHOT", {
         tick,
-        selfId: selfId || null,
+        selfId,
         players,
         units,
+        sampleUnitTypes: Array.from(seenUnitTypes),
         mapDims: mapWidth && mapHeight ? { width: mapWidth, height: mapHeight } : null,
         camera,
-        sourcePath: lastFoundTag,
+        sourcePath:
+          cachedHostEl && cachedHostPath
+            ? `${cachedHostEl.tagName.toLowerCase()}.${cachedHostPath.join(".")}`
+            : null,
+        lastError,
+        postErrors,
       });
     }
   
-    // Lightweight Worker detector ONLY (zero message cloning — never impacts FPS)
     const NativeWorker = window.Worker;
     if (typeof NativeWorker === "function") {
       window.Worker = function PatchedWorker(...args) {
@@ -266,18 +405,27 @@
           }
         });
   
-        // Trigger fast scan shortly after match worker spawns
-        setTimeout(sampleGameView, 400);
-        setTimeout(sampleGameView, 1500);
+        setTimeout(() => {
+          try {
+            sampleGameView();
+          } catch (err) {
+            lastError = err?.message || String(err);
+          }
+        }, 600);
         return instance;
       };
       window.Worker.prototype = NativeWorker.prototype;
     }
   
-    // Adaptive sampler: 500ms in active match, 1500ms while waiting in lobby
+    // Resilient loop: ALWAYS reschedules inside finally even if an unexpected frame throws
     function scheduleLoop() {
-      sampleGameView();
-      setTimeout(scheduleLoop, cachedGameView ? 500 : 1500);
+      try {
+        sampleGameView();
+      } catch (err) {
+        lastError = err?.message || String(err);
+      } finally {
+        setTimeout(scheduleLoop, cachedGameView ? 500 : 1200);
+      }
     }
   
     if (document.readyState === "loading") {

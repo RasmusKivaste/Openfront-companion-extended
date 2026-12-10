@@ -10,7 +10,14 @@
           gameViewBound: false,
           transformBound: false,
           sourcePath: null,
+          currentTick: null,
+          playerCount: 0,
+          unitCount: 0,
+          selfId: null,
+          sampleUnitTypes: [],
           lastFrameTs: null,
+          lastError: null,
+          postErrors: 0,
           customTags: [],
           seenWorkerTypes: [],
           boundFields: {
@@ -34,25 +41,40 @@
         this.bridgeStatus.attached = true;
         this.bridgeStatus.gameViewBound = true;
         this.bridgeStatus.lastFrameTs = ts;
+        this.bridgeStatus.currentTick = snap.tick ?? null;
+        this.bridgeStatus.selfId = snap.selfId ?? null;
+        this.bridgeStatus.lastError = snap.lastError ?? null;
+        this.bridgeStatus.postErrors = snap.postErrors ?? 0;
         if (snap.sourcePath) this.bridgeStatus.sourcePath = snap.sourcePath;
+        if (Array.isArray(snap.sampleUnitTypes) && snap.sampleUnitTypes.length > 0) {
+          this.bridgeStatus.sampleUnitTypes = snap.sampleUnitTypes;
+        }
   
         if (typeof snap.tick === "number") this.bridgeStatus.boundFields.tick = true;
-        if (Array.isArray(snap.players) && snap.players.length > 0) {
+  
+        const players = Array.isArray(snap.players) ? snap.players : [];
+        this.bridgeStatus.playerCount = players.length;
+        if (players.length > 0) {
           this.bridgeStatus.boundFields.players = true;
-          if (snap.players.some((p) => typeof p.gold === "number")) this.bridgeStatus.boundFields.gold = true;
-          if (snap.players.some((p) => typeof p.troops === "number")) this.bridgeStatus.boundFields.troops = true;
+          if (players.some((p) => typeof p.gold === "number")) this.bridgeStatus.boundFields.gold = true;
+          if (players.some((p) => typeof p.troops === "number")) this.bridgeStatus.boundFields.troops = true;
         }
-        if (Array.isArray(snap.units) && snap.units.length > 0) {
+  
+        const units = Array.isArray(snap.units) ? snap.units : [];
+        this.bridgeStatus.unitCount = units.length;
+        if (units.length > 0) {
           this.bridgeStatus.boundFields.units = true;
         }
+  
+        this.bridgeStatus.transformBound = Boolean(snap.camera);
         this.bridgeStatus.boundFields.cameraTransform = Boolean(snap.camera);
   
         return {
           ts,
           tick: snap.tick ?? null,
           selfId: snap.selfId ?? null,
-          players: Array.isArray(snap.players) ? snap.players : null,
-          units: Array.isArray(snap.units) ? snap.units : null,
+          players,
+          units,
           alliances: null,
           events: null,
           mapDims: snap.mapDims ?? null,
