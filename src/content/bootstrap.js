@@ -21,12 +21,17 @@
       onSettingsChange: (next) => {
         settings = next;
         OFC.Storage.save(settings);
-        overlay.render(settings);
+        overlay.setSettings(settings);
       },
     });
   
     await dashboard.mount();
     overlay.mount();
+    overlay.setSettings(settings);
+  
+    store.subscribe((changeType) => {
+      if (changeType === "HOVER") overlay.wake();
+    });
   
     let dirty = false;
     let wasLive = false;
@@ -40,13 +45,19 @@
       if (msg.kind === "BRIDGE_STATUS") {
         adapter.updateBridgeStatus(msg.payload);
         dirty = true;
+      } else if (msg.kind === "CAMERA_UPDATE") {
+        store.cameraTransform = msg.payload.camera;
+        if (msg.payload.hoveredPlayerId !== undefined) {
+          store.hoveredPlayerId = msg.payload.hoveredPlayerId;
+        }
+        overlay.wake();
       } else if (msg.kind === "LIVE_SNAPSHOT") {
         const normalized = adapter.normalizeSnapshot(msg.payload, msg.ts);
         if (normalized) {
           store.cameraTransform = normalized.camera;
           store.ingestFrame(normalized);
+          overlay.wake();
   
-          // Evaluates personal-only alerts and updates the Alerts tab badge (no screen popups)
           const fired = alerts.evaluate(settings);
           if (fired.length > 0) {
             dashboard.notifyNewPersonalAlerts(fired.length);
@@ -75,8 +86,7 @@
       if (settings.visible && !isEditingInput) {
         dashboard.refreshData();
       }
-      overlay.render(settings);
-    }, 500);
+    }, 300);
   
     window.addEventListener("keydown", (e) => {
       if (e.altKey && e.code === "KeyO") {

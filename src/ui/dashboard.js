@@ -458,6 +458,18 @@
             this.refreshData();
           });
         });
+        body.querySelectorAll("tbody tr[data-pid]").forEach((tr) => {
+          tr.addEventListener("mouseenter", () => {
+            this.store.tableHoveredPlayerId = tr.dataset.pid;
+            this.store.emit("HOVER");
+          });
+          tr.addEventListener("mouseleave", () => {
+            if (this.store.tableHoveredPlayerId === tr.dataset.pid) {
+              this.store.tableHoveredPlayerId = null;
+              this.store.emit("HOVER");
+            }
+          });
+        });
       }
   
       _renderMatch() {

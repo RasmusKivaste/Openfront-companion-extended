@@ -6,7 +6,11 @@
         this.store = store;
       }
   
-      getTrackedShips(filters = OFC.DEFAULT_SETTINGS.navalFilters) {
+      /**
+       * Returns tracked ships with 60fps interpolated coordinates (when nowMs is passed)
+       * and exact landing locations for TransportShips.
+       */
+      getTrackedShips(filters = OFC.DEFAULT_SETTINGS.navalFilters, nowMs = Date.now()) {
         const results = [];
         const selfId = this.store.selfId;
         const selfPlayer = selfId ? this.store.players.get(selfId) : null;
@@ -25,39 +29,45 @@
           if (relation === "self" && !filters.showFriendly) continue;
           if (relation === "enemy" && !filters.showEnemy) continue;
   
-          let vx = null;
-          let vy = null;
-          let speedTilesPerSec = u.speed ?? null;
-  
-          if (u.x !== null && u.y !== null && u.prevX !== null && u.prevY !== null && u.prevTs) {
-            const dt = (u.ts - u.prevTs) / 1000;
-            if (dt > 0.05) {
-              vx = (u.x - u.prevX) / dt;
-              vy = (u.y - u.prevY) / dt;
-              const measuredSpeed = Math.hypot(vx, vy);
-              if (measuredSpeed > 0.01) speedTilesPerSec = measuredSpeed;
-            }
+          // Smooth 60fps dead-reckoning interpolation between 250ms snapshots (clamped to max 0.45s)
+          let renderX = u.x;
+          let renderY = u.y;
+          if (renderX !== null && renderY !== null && u.vx !== null && u.vy !== null && u.ts) {
+            const dtExtrapolate = Math.max(0, Math.min(0.45, (nowMs - u.ts) / 1000));
+            renderX += u.vx * dtExtrapolate;
+            renderY += u.vy * dtExtrapolate;
           }
+  
+          const speedTilesPerSec =
+            u.vx !== null && u.vy !== null ? Math.hypot(u.vx, u.vy) : u.speed ?? null;
   
           let destX = null;
           let destY = null;
           let distanceTiles = null;
           let etaSec = null;
-          let predictionMode = "Unknown";
+          let predictionMode = u.predictionMode || "Unknown";
   
-          if (u.targetX !== null && u.targetY !== null && u.x !== null && u.y !== null) {
+          if (u.targetX !== null && u.targetY !== null && renderX !== null && renderY !== null) {
             destX = u.targetX;
             destY = u.targetY;
-            distanceTiles = Math.hypot(destX - u.x, destY - u.y);
-            predictionMode = "Verified Target";
-            if (speedTilesPerSec && speedTilesPerSec > 0.01) {
+            distanceTiles = Math.hypot(destX - renderX, destY - renderY);
+            if (!u.predictionMode) predictionMode = "Verified Target";
+            if (speedTilesPerSec && speedTilesPerSec > 0.05) {
               etaSec = distanceTiles / speedTilesPerSec;
             }
-          } else if (vx !== null && vy !== null && speedTilesPerSec > 0.1) {
-            destX = u.x + vx * 15;
-            destY = u.y + vy * 15;
-            distanceTiles = Math.hypot(destX - u.x, destY - u.y);
-            etaSec = 15;
+          } else if (
+            u.vx !== null &&
+            u.vy !== null &&
+            speedTilesPerSec > 0.15 &&
+            renderX !== null &&
+            renderY !== null
+          ) {
+            // Project further (35s) when no target tile is exposed so trajectory shows clear landing direction
+            const lookaheadSec = isTransport ? 35 : 18;
+            destX = renderX + u.vx * lookaheadSec;
+            destY = renderY + u.vy * lookaheadSec;
+            distanceTiles = Math.hypot(destX - renderX, destY - renderY);
+            etaSec = lookaheadSec;
             predictionMode = "Projected Vector (Uncertain)";
           }
   
@@ -72,18 +82,21 @@
             targetOwnerId: u.targetOwnerId ?? null,
             targetsMyLand,
             relation,
-            x: u.x,
-            y: u.y,
+            x: renderX,
+            y: renderY,
             destX,
             destY,
-            vx,
-            vy,
+            vx: u.vx,
+            vy: u.vy,
             speedTilesPerSec,
             distanceTiles,
             etaSec,
             troops: u.troops,
             predictionMode,
-            isHighThreat: relation === "enemy" && isTransport && targetsMyLand && etaSec !== null && etaSec <= 25,
+            isHighThreat:
+              relation === "enemy" &&
+              isTransport &&
+              (targetsMyLand || (etaSec !== null && etaSec <= 25)),
           });
         }
   
